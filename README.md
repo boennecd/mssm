@@ -17,16 +17,16 @@ Here $g$ is the observation distribution, and $t=1,\dots,T$ indexes the observed
 
 The package requires R 4.1.0 or later.
 
-Install the current source from GitHub.
-
-``` r
-devtools::install_github(repo = "boennecd/mssm")
-```
-
 Install the package from CRAN.
 
 ``` r
 install.packages(pkgs = "mssm")
+```
+
+Install the current source from GitHub.
+
+``` r
+devtools::install_github(repo = "boennecd/mssm")
 ```
 
 ## Table of Contents

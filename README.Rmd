@@ -50,18 +50,17 @@ approximates gradients and observed information as in @Poyiadjis11.
 
 The package requires R 4.1.0 or later.
 
-Install the current source from GitHub.
-
-```{r github_dl, eval = FALSE}
-devtools::install_github(repo = "boennecd/mssm")
-```
-
 Install the package from CRAN.
 
 ```{r cran_inst, eval = FALSE}
 install.packages(pkgs = "mssm")
 ```
 
+Install the current source from GitHub.
+
+```{r github_dl, eval = FALSE}
+devtools::install_github(repo = "boennecd/mssm")
+```
 
 ## Table of Contents
 
