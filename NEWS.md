@@ -1,3 +1,7 @@
+# mssm 0.1.7
+
+* Fix C++ build failures, trace format warnings, and an Apple Silicon test failure. The package now requires R 4.1.0 or later.
+
 # mssm 0.1.6
 * the package to works with the new version of nloptr.
 
