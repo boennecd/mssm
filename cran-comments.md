@@ -21,3 +21,5 @@ The checks reported 0 errors and 0 warnings. The sanitizer checks reported 0 dia
     - Clang ASan used address and undefined behavior checks. Leak, allocation mismatch, alignment, and floating-point division-by-zero checks were disabled.
     - Clang UBSan used undefined behavior checks with function checks disabled.
 - Fedora Linux 44 (x86_64), R-devel (2026-11-25 r90991), GCC and GNU Fortran 16.2.1. Valgrind 3.27.1 used origin tracking and full leak checking. R used `--no-manual --use-valgrind --no-stop-on-test-error`. The check reported 0 NOTEs.
+- macOS 15.2 (arm64), R 4.6.2, Apple Clang 17.0.0 and GNU Fortran 14.2.0. 0 notes.
+- devtools::check_win_devel(), devtools::check_win_release(), and devtools::check_win_oldrelease(). Archive note. 
