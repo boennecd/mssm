@@ -1,6 +1,5 @@
 #include "kd-tree.h"
 #include <numeric>
-#include <thread>
 
 using std::domain_error;
 using std::invalid_argument;
@@ -21,128 +20,119 @@ public:
   };
 
   index_partition get_split
-    (std::vector<arma::uword>&, const hyper_rectangle&);
+    (std::vector<arma::uword>&, const hyper_rectangle&) const;
+};
+
+struct KD_note::set_child {
+  KD_note &child;
+  idx_ptr indices;
+  hyper_rectangle rect;
+  const arma::mat &X;
+  const arma::uword N_min;
+  const row_order &order;
+  build_tasks &tasks;
+
+  void operator()(){
+    child.build(X, N_min, std::move(indices), order, rect, tasks);
+  }
+};
+
+struct KD_note::build_tasks {
+  thread_pool &pool;
+
+  explicit build_tasks(thread_pool &pool) : pool(pool) {}
+
+  void submit(set_child task){
+    std::lock_guard<std::mutex> lock(mutex);
+    // Allocate space before submitting work that uses the tree.
+    futures.emplace_back();
+    try {
+      futures.back() = pool.submit(std::move(task));
+    } catch(...) {
+      futures.pop_back();
+      throw;
+    }
+  }
+
+  void finish(){
+    for(auto task = take_next(); task.valid(); task = take_next())
+      task.get();
+  }
+
+  ~build_tasks(){
+    // If a task throws, finish the other tasks before destroying the tree.
+    for(auto task = take_next(); task.valid(); task = take_next())
+      task.wait();
+  }
+
+private:
+  std::mutex mutex;
+  std::vector<std::future<void> > futures;
+
+  std::future<void> take_next(){
+    std::lock_guard<std::mutex> lock(mutex);
+    if(futures.empty())
+      return {};
+
+    // Release the mutex before waiting. A task may submit more work.
+    auto task = std::move(futures.back());
+    futures.pop_back();
+    return task;
+  }
 };
 
 KD_note get_KD_tree
   (const arma::mat &X, const arma::uword N_min, thread_pool &pool){
-  std::unique_ptr<std::vector<arma::uword> > idx_in;
+  KD_note out(X.n_cols);
+  KD_note::idx_ptr indices(new std::vector<arma::uword>(X.n_cols));
+  std::iota(indices->begin(), indices->end(), 0L);
+  const row_order order(X);
+  const hyper_rectangle rect(X, *indices);
+  KD_note::build_tasks tasks(pool);
 
-  std::vector<std::future<void> > futures;
-  std::mutex lc;
-
-  auto out = KD_note(X, N_min, std::move(idx_in), nullptr, 0L, nullptr, pool,
-                     futures, lc);
-
+  out.build(X, N_min, std::move(indices), order, rect, tasks);
+  tasks.finish();
   out.set_depth();
-
   return out;
 }
 
-KD_note::KD_note(
-  const arma::mat &X, const arma::uword N_min, idx_ptr &&idx_in_r,
-  row_order *order, const arma::uword depth, const hyper_rectangle *rect,
-  thread_pool &pool, std::vector<std::future<void> > &futures,
-  std::mutex &lc):
-  n_elem(idx_in_r ? idx_in_r->size() : X.n_cols)
-  {
-    /* fraction at which to start multi-threading */
-    static constexpr double frac_mult = .01;        /* ~ 2^7 split */
-    static constexpr unsigned int max_nodes = 300L; /* ~ 2^1 + 2^2 + ... + 2^x */
-
-    idx_ptr idx_in(std::move(idx_in_r));
-    std::unique_ptr<row_order> ord_ptr;
-    std::unique_ptr<hyper_rectangle> rect_ptr;
-
-    const bool is_first_call = !order;
-    if(is_first_call){
-      idx_in.reset(new std::vector<arma::uword>(X.n_cols));
-      std::iota(idx_in->begin(), idx_in->end(), 0L);
-      ord_ptr.reset(new row_order(X));
-      order = ord_ptr.get();
-      rect_ptr.reset(new hyper_rectangle(X, *idx_in));
-      rect = rect_ptr.get();
-
-      futures.reserve(max_nodes);
-    }
-
-    bool do_split = idx_in->size() > N_min;
-    if(do_split){
-      /* split indices*/
-      idx_ptr idx_left;
-      idx_ptr idx_right;
-
-      hyper_rectangle rect_left = *rect, rect_right = *rect;
-      {
-        auto split_dim = order->get_split(*idx_in, *rect);
-        idx_left  = std::move(split_dim.left);
-        idx_right = std::move(split_dim.right);
-
-        rect_left .shrink(X, *idx_left , split_dim.dim);
-        rect_right.shrink(X, *idx_right, split_dim.dim);
-      }
-
-      const bool
-        finish =
-          pool.thread_count < 2L or
-          idx_in->size() <= 50L or
-          (double)idx_in->size() <= (double)X.n_cols * frac_mult;
-
-      /* set left and right child */
-      auto get_worker =
-        [&](std::unique_ptr<KD_note> &ptr, idx_ptr &&indices,
-            hyper_rectangle new_rect) {
-          return set_child {
-            ptr, std::move(indices), new_rect, X, N_min, order, depth, pool,
-            futures, lc };
-      };
-
-      auto task_left  = get_worker(
-             left , std::move(idx_left ), std::move(rect_left)),
-           task_right = get_worker(
-             right, std::move(idx_right), std::move(rect_right));
-
-      if(finish){
-        task_left();
-        task_right();
-
-      } else {
-        std::lock_guard<std::mutex> ga(lc);
-        futures.push_back(pool.submit(std::move(task_left )));
-        futures.push_back(pool.submit(std::move(task_right)));
-
-      }
-
-      if(is_first_call)
-        /* We cannot return before all futures are done */
-        while(!futures.empty()){
-          std::future_status status;
-          auto &current_back = futures.back();
-          status = current_back.wait_for(std::chrono::nanoseconds(1L));
-          if(status == std::future_status::ready){
-            std::lock_guard<std::mutex> ga(lc);
-            if(&current_back == &futures.back()){
-              current_back.get();
-              futures.pop_back();
-            }
-
-          } else
-            std::this_thread::yield();
-        }
-
-      return;
-    }
-
-    /* it is a leaf */
-    idx = std::move(idx_in);
+void KD_note::build(
+    const arma::mat &X, arma::uword N_min, idx_ptr indices,
+    const row_order &order, const hyper_rectangle &rect, build_tasks &tasks)
+{
+  if(n_elem <= N_min){
+    idx = std::move(indices);
+    return;
   }
 
+  auto split = order.get_split(*indices, rect);
+  hyper_rectangle rect_left = rect, rect_right = rect;
+  rect_left.shrink(X, *split.left, split.dim);
+  rect_right.shrink(X, *split.right, split.dim);
 
+  // The tree owns each child before any worker starts to build it.
+  left.reset(new KD_note(split.left->size()));
+  right.reset(new KD_note(split.right->size()));
+  set_child task_left{
+    *left, std::move(split.left), std::move(rect_left), X, N_min, order, tasks};
+  set_child task_right{
+    *right, std::move(split.right), std::move(rect_right), X, N_min, order, tasks};
+
+  static constexpr double frac_mult = .01;
+  if(tasks.pool.has_threads && n_elem > 50L &&
+     (double)n_elem > (double)X.n_cols * frac_mult){
+    tasks.submit(std::move(task_left));
+    tasks.submit(std::move(task_right));
+  } else {
+    task_left();
+    task_right();
+  }
+}
 
 row_order::row_order(const arma::mat &X): X(X) { }
 
 row_order::index_partition row_order::get_split(
-    std::vector<arma::uword> &indices, const hyper_rectangle &rect)
+    std::vector<arma::uword> &indices, const hyper_rectangle &rect) const
   {
     /* find index to split at */
     const arma::mat &borders = rect.get_borders();

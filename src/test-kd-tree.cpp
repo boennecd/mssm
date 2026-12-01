@@ -4,6 +4,24 @@
 #include "utils-test.h"
 
 context("Test KD-tree") {
+  test_that("parallel builds match the serial KD-tree") {
+    const arma::uword n_points = 10000L, leaf_size = 10L;
+    arma::mat X(2L, n_points);
+    for(arma::uword i = 0; i < n_points; ++i){
+      X(0L, i) = (101L * i) % n_points;
+      X(1L, i) = (257L * i) % n_points;
+    }
+
+    thread_pool serial(1L), parallel(2L);
+    auto expected = get_KD_tree(X, leaf_size, serial);
+    const auto indices = expected.get_indices_parent();
+    for(unsigned int i = 0; i < 10L; ++i){
+      auto tree = get_KD_tree(X, leaf_size, parallel);
+      expect_true(tree.get_depth() == expected.get_depth());
+      expect_true(tree.get_indices_parent() == indices);
+    }
+  }
+
   test_that("kd-tree splits as expected in 1D") {
     auto X = create_mat<1L, 4L>({ 4., 1., 2., 3. });
 

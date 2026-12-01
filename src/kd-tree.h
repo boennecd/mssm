@@ -75,32 +75,14 @@ public:
       const arma::mat&, const arma::uword, thread_pool&);
 
 private:
-  KD_note(const arma::mat&, const arma::uword, idx_ptr&&, row_order*,
-          const arma::uword, const hyper_rectangle*,
-          thread_pool&, std::vector<std::future<void> >&, std::mutex&);
+  struct build_tasks;
+  struct set_child;
+
+  explicit KD_note(arma::uword size) : n_elem(size) {}
+  void build(const arma::mat&, arma::uword, idx_ptr, const row_order&,
+             const hyper_rectangle&, build_tasks&);
 
   void get_indices_parent(arma::uword*);
-
-  /* util class used in constructor */
-  struct set_child {
-    std::unique_ptr<KD_note> &ptr;
-    idx_ptr indices;
-    hyper_rectangle child_rect;
-    const arma::mat &X;
-    const arma::uword N_min;
-    row_order *order;
-    const arma::uword depth;
-    thread_pool &pool;
-    std::vector<std::future<void> > &futures;
-    std::mutex &lc;
-
-    void operator()()
-    {
-      ptr.reset(new KD_note(
-          X, N_min, std::move(indices), order, depth + 1L, &child_rect,
-          pool, futures, lc));
-    }
-  };
 
   void set_depth() {
     if(is_leaf()){
