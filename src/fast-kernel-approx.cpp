@@ -1,4 +1,5 @@
 #include "fast-kernel-approx.h"
+#include <algorithm>
 #include <limits>
 #include <cmath>
 #include <utility>
@@ -108,7 +109,7 @@ struct comp_weights {
       const double *yp = Y.colptr(i);
       const double term = kernel(xp, yp, Y.n_rows, source_weight);
       log_weights[i] = log_sum_log(log_weights[i], term);
-      if(has_extra)
+      if(has_extra && term != -std::numeric_limits<double>::infinity())
         extra_func(xp, yp, xp_extra, Y_extra->colptr(i), term);
     }
   }
@@ -138,7 +139,7 @@ struct comp_weights {
         const double term = kernel(xp, yp, Y.n_rows, ws_log[i]);
         terms[i - source_first] = term;
         max_term = std::max(max_term, term);
-        if(has_extra)
+        if(has_extra && term != -std::numeric_limits<double>::infinity())
           extra_func(xp, yp, X_extra->colptr(i), stats.memptr(), term);
       }
 
@@ -153,16 +154,19 @@ struct comp_weights {
   {
     first = std::max(first, query.start);
     last = std::min(last, query.end);
-    if(first >= last)
+    if(first >= last || source.zero_mass)
       return;
 
-    // Use the full node bounds for the same approximation in every block.
-    auto log_dens = kernel(query.borders, source.borders);
-    double k_min = std::exp(log_dens[0L]), k_max = std::exp(log_dens[1L]);
-    if(source.weight *
-       (k_max - k_min) / ((k_max + k_min) / 2. + 1e-16) < 2. * eps){
-      add_centroid(source, first, last);
-      return;
+    // Keep finite log weights on the exact path if their linear sum underflows.
+    if(source.weight > 0.){
+      // Use the full node bounds for the same approximation in every block.
+      auto log_dens = kernel(query.borders, source.borders);
+      double k_min = std::exp(log_dens[0L]), k_max = std::exp(log_dens[1L]);
+      if(source.weight *
+         (k_max - k_min) / ((k_max + k_min) / 2. + 1e-16) < 2. * eps){
+        add_centroid(source, first, last);
+        return;
+      }
     }
 
     if(source.is_leaf && query.is_leaf){
@@ -301,16 +305,17 @@ template<bool has_extra>
 arma::vec set_centroid
   (const source_node<has_extra> &snode, const arma::mat &X, const arma::vec &ws)
 {
+  if(snode.weight == 0.)
+    return arma::vec(X.n_rows, arma::fill::zeros);
+
   if(snode.is_leaf){
     arma::vec centroid(X.n_rows, arma::fill::zeros);
     const auto &indices = snode.node.get_indices();
-    double sum_w = 0.;
     for(auto idx : indices){
       const double w = std::exp(ws[idx]);
       centroid += w * X.unsafe_col(idx);
-      sum_w += w;
     }
-    centroid /= sum_w;
+    centroid /= snode.weight;
 
     return centroid;
   }
@@ -336,6 +341,20 @@ double set_weight(const source_node<has_extra> &snode, const arma::vec &ws)
   return snode.left->weight + snode.right->weight;
 }
 
+template<bool has_extra>
+bool has_zero_mass(const source_node<has_extra> &snode, const arma::vec &ws)
+{
+  if(snode.weight != 0.)
+    return false;
+  if(!snode.is_leaf)
+    return snode.left->zero_mass && snode.right->zero_mass;
+
+  const auto &indices = snode.node.get_indices();
+  return std::all_of(indices.begin(), indices.end(), [&](arma::uword idx){
+    return ws[idx] == -std::numeric_limits<double>::infinity();
+  });
+}
+
 template<class T>
 hyper_rectangle set_borders(const T &snode, const arma::mat &X){
   if(snode.is_leaf)
@@ -358,6 +377,8 @@ std::unique_ptr<arma::vec> set_extra
 
   if(!has_extra)
     return ptr_out();
+  if(snode.weight == 0.)
+    return ptr_out(new arma::vec(extra->n_rows, arma::fill::zeros));
 
   ptr_out out(new arma::vec(extra->n_rows, arma::fill::none));
   arma::vec &xtr = *out;
@@ -365,13 +386,12 @@ std::unique_ptr<arma::vec> set_extra
   if(snode.is_leaf){
     xtr.zeros();
     const auto &indices = snode.node.get_indices();
-    double sum_w = 0.;
     for(auto idx : indices){
       const double w = std::exp(ws[idx]);
-      xtr += w * extra->unsafe_col(idx);
-      sum_w += w;
+      if(w != 0.)
+        xtr += w * extra->unsafe_col(idx);
     }
-    xtr /= sum_w;
+    xtr /= snode.weight;
 
     return out;
   }
@@ -389,9 +409,9 @@ source_node<has_extra>::source_node
    const arma::mat *extra):
   node(node), left(set_child<has_extra>(X, ws, node, extra, true)),
   right(set_child<has_extra>(X, ws, node, extra, false)),
+  weight(set_weight(*this, ws)), zero_mass(has_zero_mass(*this, ws)),
   centroid(set_centroid<has_extra>(*this, X, ws)),
-  weight(set_weight(*this, ws)), borders(set_borders(*this, X)),
-  extra(set_extra<has_extra>(*this, extra, ws))
+  borders(set_borders(*this, X)), extra(set_extra<has_extra>(*this, extra, ws))
   { }
 
 template class source_node<true >;

@@ -1,11 +1,18 @@
 #ifndef MSSM_UTILS_H
 #define MSSM_UTILS_H
 #include "arma.h"
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <type_traits>
 
 inline double log_sum_log(const double old, const double new_term){
+  constexpr double zero = -std::numeric_limits<double>::infinity();
+  if(old == zero)
+    return new_term;
+  if(new_term == zero)
+    return old;
+
   double max = std::max(old, new_term);
   double d1 = std::exp(old - max), d2 = std::exp(new_term - max);
 
@@ -13,11 +20,13 @@ inline double log_sum_log(const double old, const double new_term){
 }
 
 inline double log_sum_log(const arma::vec &ws, const double max_weight){
+  const double shift =
+    max_weight == -std::numeric_limits<double>::infinity() ? 0. : max_weight;
   double norm_constant = 0;
   for(auto w : ws)
-    norm_constant += std::exp(w - max_weight);
+    norm_constant += std::exp(w - shift);
 
-  return std::log(norm_constant) + max_weight;
+  return std::log(norm_constant) + shift;
 }
 
 inline double norm_square(const double *d1, const double *d2, arma::uword N){

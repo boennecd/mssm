@@ -10,8 +10,9 @@ public:
   const bool is_leaf = node.is_leaf();
   const std::unique_ptr<const source_node<has_extra> > left;
   const std::unique_ptr<const source_node<has_extra> > right;
-  const arma::vec centroid;
   const double weight;
+  const bool zero_mass;
+  const arma::vec centroid;
   const hyper_rectangle borders;
   const std::unique_ptr<arma::vec> extra;
 
