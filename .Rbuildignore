@@ -11,3 +11,4 @@ render_toc\.R
 ^cran-comments.md$
 ^CRAN-RELEASE$
 ^\.github$
+^benchmark$

@@ -1,5 +1,6 @@
 # mssm 0.1.7
 
+* Speed up the dual k-d tree approximation by giving each worker its own range of query particles.
 * Fix a crash that could occur when the particle filter builds k-d trees with multiple threads.
 * Fix C++ build failures, trace format warnings, and an Apple Silicon test failure. The package now requires R 4.1.0 or later.
 
