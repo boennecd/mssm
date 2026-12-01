@@ -23,3 +23,5 @@ The sanitizer and Valgrind checks tested the k-d tree fix before the latest test
     - Clang ASan used address and undefined behavior checks. The runner disabled leak, allocation mismatch, alignment, and floating-point division-by-zero checks.
     - Clang UBSan used undefined behavior checks. The runner disabled function checks.
 - Valgrind 3.27.1 ran on Fedora Linux 44 (x86_64) with R-devel (2026-11-30 r91008), GCC, and GNU Fortran 16.2.1. The runner enabled origin tracking and full leak checking. R used `--no-manual --use-valgrind --no-stop-on-test-error`.
+- macOS 15.2 (arm64), R 4.6.2, Apple Clang 17.0.0 and GNU Fortran 14.2.0. 0 notes.
+- devtools::check_win_devel(), devtools::check_win_release(), and devtools::check_win_oldrelease(). Archive note. 
