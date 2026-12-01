@@ -12,7 +12,7 @@ context("Test KD-tree") {
       X(1L, i) = (257L * i) % n_points;
     }
 
-    thread_pool serial(1L), parallel(5L);
+    thread_pool serial(1L), parallel(2L);
     auto expected = get_KD_tree(X, leaf_size, serial);
     const auto indices = expected.get_indices_parent();
     for(unsigned int i = 0; i < 10L; ++i){

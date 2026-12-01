@@ -20,7 +20,7 @@ test_that("'FSKA' gives the same", {
   expect_known_value(o1, "FSKA-old-res-small-eps.RDS")
 
   o2 <- FSKA(X = X, ws = ws, Y = X, N_min = 10L, eps = 1e-3,
-                     n_threads = 1L)
+             n_threads = 2L)
   expect_known_value(o2, "FSKA-old-res-small-eps.RDS")
   expect_equal(o1, o2)
 
