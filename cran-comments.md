@@ -6,13 +6,11 @@ CRAN archived mssm on 2024-01-12 after C++ format warnings and a test failure on
 
 The package checks reported 0 errors and 0 warnings. The sanitizer checks reported 0 diagnostics. Valgrind reported 0 memory errors and 0 bytes definitely or possibly lost.
 
-The sanitizer and Valgrind checks tested the k-d tree fix before the latest test changes. Each reported 0 NOTEs.
-
 - **Archival NOTE.** The incoming check identified mssm as a new submission of a previously archived package.
 
 **Test environment**
 
-- Debian GNU/Linux 13 (x86_64), R 4.5.0, GCC and GNU Fortran 14.2.0. Used `R CMD build` and `R CMD check --as-cran`. The check used the local clock for file timestamps. **Archival NOTE.**
+- Debian GNU/Linux 13 (x86_64), R 4.5.0, GCC and GNU Fortran 14.2.0. Used `R CMD build` and `R CMD check --as-cran`. Archival NOTE.
 - Standard hosted checks used `--no-manual --as-cran` and disabled incoming checks. Each reported 0 NOTEs.
   - Ubuntu 26.04.1 LTS (x86_64), R 4.5.3, R 4.6.2, and R-devel (2026-11-28 r91005), GCC and GNU Fortran 15.2.0.
   - macOS 26.7.2 (arm64), R 4.6.2, Apple Clang 21.0.0 and GNU Fortran 14.2.0.
