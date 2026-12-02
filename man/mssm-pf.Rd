@@ -5,8 +5,7 @@
 \title{Particle Filter Function for Multivariate State Space Model}
 \usage{
 \special{ll_func$pf_filter(cfix, disp, F., Q, Q0, mu0, trace = 0L,
-  seed = ll_func$control$seed, what = ll_func$control$what,
-  N_part = ll_func$control$N_part)}
+  seed, what, N_part)}
 }
 \arguments{
 \item{cfix}{values of the fixed-effect coefficients.}
@@ -71,6 +70,8 @@ as in Poyiadjis et al. (2011). See the README for an example.
 \description{
 For an object \code{ll_func} returned by \code{\link{mssm}},
 run the particle filter with the specified model parameters.
+The filter takes its defaults for \code{seed}, \code{what}, and
+\code{N_part} from the control settings supplied to \code{mssm()}.
 }
 \examples{
 if(require(Ecdat)){
