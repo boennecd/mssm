@@ -215,7 +215,7 @@ system.time(
 ```
 
     ##    user  system elapsed 
-    ##   0.529   0.031   0.169
+    ##   0.524   0.032   0.171
 
 ``` r
 # returns the log-likelihood approximation
@@ -367,7 +367,7 @@ local({
 ```
 
     ##    user  system elapsed 
-    ##   0.529   0.031   0.165
+    ##   0.527   0.040   0.168
 
 ![](man/figures/README-comp_boot-1.png)<!-- -->
 
@@ -485,12 +485,12 @@ sapply(compare_anti, function(x){
 ```
 
     ##      no_anti w_anti
-    ## mean  0.1771 0.1907
-    ## 50%   0.1710 0.1880
-    ## 25%   0.1700 0.1880
-    ## 75%   0.1730 0.1890
-    ## 0%    0.1680 0.1860
-    ## 100%  0.4770 0.2770
+    ## mean  0.1716 0.1911
+    ## 50%   0.1720 0.1910
+    ## 25%   0.1710 0.1900
+    ## 75%   0.1720 0.1920
+    ## 0%    0.1690 0.1870
+    ## 100%  0.1760 0.2120
 
 ### Parameter Estimation
 
@@ -512,7 +512,7 @@ system.time(
     ## Mode approxmation failed at least once
 
     ##    user  system elapsed 
-    ##   8.875   1.180   3.340
+    ##   9.099   1.170   3.399
 
 ``` r
 # the function returns an object with the estimated parameters and  
@@ -576,7 +576,7 @@ system.time(
 ```
 
     ##    user  system elapsed 
-    ##  67.043   1.874  17.522
+    ##   66.79    2.07   17.14
 
 ``` r
 # use Adam algorithm instead
@@ -588,7 +588,7 @@ system.time(
 ```
 
     ##    user  system elapsed 
-    ##  67.045   1.842  17.252
+    ##  66.520   1.997  17.022
 
 Plots of the approximate log-likelihoods at each iteration is shown below along with the final estimates.
 
@@ -700,7 +700,7 @@ system.time(
 ```
 
     ##    user  system elapsed 
-    ## 1137.15   66.64  299.60
+    ##  916.19   22.27  246.85
 
 ``` r
 plot(res_final$logLik, type = "l", ylab = "log-likelihood approximation")
@@ -775,11 +775,11 @@ local({
 
     ## Unit: milliseconds
     ##  expr     min      lq    mean  median      uq     max neval
-    ##   100   56.35   56.87   57.41   57.39   57.94   58.49     3
-    ##   200   77.75   78.17   78.57   78.59   78.97   79.36     3
-    ##   400  142.94  143.91  148.79  144.88  151.72  158.55     3
-    ##   800  339.93  340.50  340.80  341.08  341.24  341.40     3
-    ##  1600 1044.35 1045.50 1047.74 1046.66 1049.44 1052.23     3
+    ##   100   59.03   59.59   59.82   60.14   60.21   60.28     3
+    ##   200   81.18   82.01   82.43   82.84   83.06   83.27     3
+    ##   400  144.28  144.50  145.41  144.73  145.97  147.21     3
+    ##   800  341.89  343.39  345.30  344.89  347.01  349.13     3
+    ##  1600 1045.90 1047.78 1048.57 1049.65 1049.91 1050.17     3
 
 A solution is to use the dual k-d tree method I cover later. The computational complexity is $\mathcal{O}(N \log N)$ for this method which is somewhat indicated by the run times shown below.
 
@@ -816,13 +816,13 @@ local({
 ```
 
     ## Unit: milliseconds
-    ##   expr     min      lq   mean median      uq     max neval
-    ##    100   91.17   91.83   92.5   92.5   93.17   93.85     3
-    ##    200  165.59  165.97  166.7  166.3  167.28  168.21     3
-    ##    400  337.74  339.58  344.7  341.4  348.11  354.79     3
-    ##    800  950.66  959.55  970.8  968.4  980.91  993.38     3
-    ##   1600 2409.71 2422.32 2439.6 2434.9 2454.50 2474.05     3
-    ##  12800 7276.77 7332.69 7369.9 7388.6 7416.43 7444.25     3
+    ##   expr    min     lq   mean median     uq    max neval
+    ##    100  104.1  105.1  106.3  106.1  107.4  108.8     3
+    ##    200  154.5  154.7  155.7  154.9  156.4  157.9     3
+    ##    400  245.1  247.5  248.5  249.8  250.2  250.5     3
+    ##    800  393.2  394.2  504.9  395.2  560.7  726.1     3
+    ##   1600  654.2  660.7  665.3  667.2  670.8  674.3     3
+    ##  12800 4155.4 4183.8 4198.5 4212.2 4220.1 4227.9     3
 
 The `aprx_eps` argument controls the approximation error. The complete likelihood treats $\vec\beta_1,\dots,\vec\beta_T$ as observed.
 
@@ -977,7 +977,7 @@ system.time(
 ```
 
     ##    user  system elapsed 
-    ## 146.506   2.012  33.798
+    ## 134.758   1.508  32.964
 
 We define a function below to get the approximate gradient and approximate observed information matrix from the returned object. Then we compare the output to the GLM we estimated and to the true parameters.
 
@@ -1204,11 +1204,11 @@ microbenchmark::microbenchmark(
 ```
 
     ## Unit: milliseconds
-    ##         expr     min      lq    mean  median      uq    max neval
-    ##  dual tree 1   42.78   42.95   43.68   43.43   44.36   44.9    10
-    ##  dual tree 4   36.71   38.36   41.81   38.87   45.38   56.5    10
-    ##      naive 1 1065.25 1066.45 1100.50 1067.88 1068.59 1397.1    10
-    ##      naive 4  275.12  275.37  276.44  276.04  276.32  281.8    10
+    ##         expr     min      lq    mean  median      uq     max neval
+    ##  dual tree 1   36.64   36.78   37.27   37.41   37.56   37.81    10
+    ##  dual tree 4   13.04   13.18   13.23   13.26   13.30   13.34    10
+    ##      naive 1 1067.50 1068.07 1070.96 1069.29 1074.21 1076.65    10
+    ##      naive 4  274.99  275.57  276.00  276.12  276.43  276.62    10
 
 ``` r
 # The functions return the un-normalized log weights. We first compare
@@ -1290,19 +1290,19 @@ meds
 
     ##          method
     ## N         Dual-tree     Naive Dual-tree 1
-    ##   384     0.0008453 0.0003935    0.001395
-    ##   768     0.0013637 0.0009080    0.002618
-    ##   1536    0.0027055 0.0031087    0.004397
-    ##   3072    0.0071269 0.0119581    0.008786
-    ##   6144    0.0177464 0.0470092    0.018724
-    ##   12288   0.0387981 0.1863720    0.036651
-    ##   24576   0.0466959 0.7419359    0.069538
-    ##   49152   0.0682774 2.9976337    0.134948
-    ##   98304   0.1193019        NA          NA
-    ##   196608  0.2172294        NA          NA
-    ##   393216  0.4184494        NA          NA
-    ##   786432  0.8258138        NA          NA
-    ##   1572864 1.6630618        NA          NA
+    ##   384     0.0007694 0.0003533    0.001393
+    ##   768     0.0013243 0.0009353    0.002502
+    ##   1536    0.0018332 0.0030893    0.004018
+    ##   3072    0.0033297 0.0119066    0.007872
+    ##   6144    0.0065857 0.0467329    0.015417
+    ##   12288   0.0113319 0.1866630    0.030732
+    ##   24576   0.0218934 0.7419494    0.062191
+    ##   49152   0.0435429 2.9877582    0.129864
+    ##   98304   0.0873811        NA          NA
+    ##   196608  0.1765894        NA          NA
+    ##   393216  0.3593593        NA          NA
+    ##   786432  0.7304503        NA          NA
+    ##   1572864 1.5309918        NA          NA
 
 ``` r
 par(mar = c(5, 4, 1, 1))
