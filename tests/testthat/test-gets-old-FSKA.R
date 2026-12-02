@@ -29,6 +29,37 @@ test_that("'FSKA' gives the same", {
   expect_equal(o3, exact)
 })
 
+test_that(desc = "zero-weight source nodes contribute zero mass", code = {
+  X <- matrix(data = seq_len(length.out = 64L), nrow = 1L)
+  Y <- matrix(data = c(48, 50, 53), nrow = 1L)
+  mixed <- rep(x = c(0, 1 / 32), each = 32L)
+  zero <- numeric(length = ncol(x = X))
+  exact <- drop(x = naive(X = X, ws = mixed, Y = Y, n_threads = 1L))
+  centroid <- dnorm(x = drop(x = Y), mean = 48.5, log = TRUE)
+  no_mass <- rep(x = -Inf, times = ncol(x = Y))
+  expect_equal(
+    object = drop(x = naive(X = X, ws = zero, Y = Y, n_threads = 1L)),
+    expected = no_mass)
+
+  cases <- list(
+    exact = list(eps = 0, expected = exact),
+    prune = list(eps = 1e-12, expected = exact),
+    centroid = list(eps = 1e6, expected = centroid))
+  for (name in names(x = cases)) {
+    case <- cases[[name]]
+    for (n_threads in c(1L, 2L)) {
+      expect_equal(
+        object = drop(x = FSKA(X = X, ws = mixed, Y = Y, N_min = 32L,
+                               eps = case$eps, n_threads = n_threads)),
+        expected = case$expected, tolerance = 1e-12, label = name)
+      expect_equal(
+        object = drop(x = FSKA(X = X, ws = zero, Y = Y, N_min = 32L,
+                               eps = case$eps, n_threads = n_threads)),
+        expected = no_mass, label = name)
+    }
+  }
+})
+
 test_that("we get the same KD-tree", {
   set.seed(90638579)
   n <- 5000L

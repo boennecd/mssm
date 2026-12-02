@@ -1,6 +1,7 @@
 #include <testthat.h>
 #include "fast-kernel-approx.h"
 #include <array>
+#include <limits>
 #include "utils-test.h"
 
 using std::exp;
@@ -57,6 +58,52 @@ context("Test source_node") {
 }
 
 context("Test FSKA_cpp") {
+  test_that("centroid statistics ignore a zero-weight source leaf") {
+    const double zero = -std::numeric_limits<double>::infinity();
+    auto X = create_mat<1L, 4L>({0., 1., 2., 3.});
+    auto source_stats = create_mat<1L, 4L>({0., 0., 3., 7.});
+    auto ws = create_vec<4L>({zero, zero, log(.5), log(.5)});
+    auto Y = create_mat<1L, 2L>({4., 2.5});
+    const arma::mat original_Y = Y;
+    arma::vec out(Y.n_cols);
+    out.fill(zero);
+    arma::mat stats(1L, Y.n_cols, arma::fill::zeros);
+    thread_pool pool(2L);
+    const mvs_norm kernel(1L);
+    const auto add_stat = [](const double*, const double*,
+                             const double *source, double *query,
+                             const double log_weight){
+      *query += exp(log_weight) * *source;
+    };
+
+    auto perm = FSKA_cpp<true>(
+      out, X, Y, ws, 2L, 1e6, kernel, pool, false,
+      &source_stats, &stats, add_stat);
+    const double center = 2.5;
+    for(arma::uword i = 0; i < original_Y.n_cols; ++i){
+      const auto j = perm.Y_perm[i];
+      const double expected = kernel(&center, original_Y.colptr(i), 1L, 0.);
+      expect_true(std::abs(out[j] - expected) < 1e-12);
+      expect_true(std::abs(stats[j] - 5. * exp(expected)) < 1e-12);
+    }
+  }
+
+  test_that("finite source log weights survive linear underflow") {
+    const double zero = -std::numeric_limits<double>::infinity();
+    auto X = create_mat<1L, 4L>({0., 1., 2., 3.});
+    auto ws = create_vec<4L>({zero, zero, -1000., zero});
+    auto Y = create_mat<1L, 1L>({2.});
+    arma::vec out(1L);
+    out.fill(zero);
+    thread_pool pool(1L);
+    const mvs_norm kernel(1L);
+
+    FSKA_cpp(out, X, Y, ws, 2L, .1, kernel, pool);
+    const double point = 2.;
+    const double expected = kernel(&point, &point, 1L, -1000.);
+    expect_true(std::abs(out[0L] - expected) < 1e-12);
+  }
+
   test_that("FSKA_cpp permutates the input and return a vector to undo the permutation") {
     std::array<double, 8> x_mem ;
     std::array<double, 4> x_w_mem {  };

@@ -313,6 +313,25 @@ test_that(
       n_threads = 4L))
   })
 
+test_that("parallel k-d tree filtering and smoothing match the serial gradient fit", {
+  fit <- function(n_threads) {
+    model <- mssm(
+      fixed = y ~ x + Z, random = ~ Z, family = poisson(),
+      data = poisson_log$data, ti = time_idx,
+      control = mssm_control(
+        N_part = 257L, n_threads = n_threads, what = "gradient",
+        which_ll_cp = "KD", seed = 26545947L))
+    out <- model$pf_filter(
+      cfix = poisson_log$cfix, F. = poisson_log$F., Q = poisson_log$Q,
+      disp = numeric())
+    model$smoother(object = out)$pf_output
+  }
+
+  serial <- fit(n_threads = 1L)
+  expect_equal(object = fit(n_threads = 2L), expected = serial,
+               tolerance = 1e-12)
+})
+
 test_that("gets the same with Poisson data with offsets", {
   ctrl <- mssm_control(N_part = 100L, n_threads = 1L, seed = 26545947)
   poisson_log$data$offs <-

@@ -1,7 +1,7 @@
 #include "fast-kernel-approx.h"
+#include <algorithm>
 #include <limits>
 #include <cmath>
-#include <thread>
 #include <utility>
 #include "utils.h"
 #include <functional>
@@ -10,9 +10,6 @@
 #ifdef MSSM_PROF
 #include "profile.h"
 #endif
-
-static constexpr unsigned int max_futures       = 30000L;
-static constexpr unsigned int max_futures_clear = max_futures / 3L;
 
 template<bool has_extra>
 using get_X_root_output =
@@ -91,253 +88,6 @@ get_Y_root_output get_Y_root
 }
 
 template<bool has_extra>
-void set_func
-  (double &o, const double log_weight, const double *source, const double *query,
-   const double *source_extra, double *query_extra, FSKA_cpp_xtra_func *extra_func)
-{
-  o = log_sum_log(o, log_weight);
-  if(!has_extra)
-    return;
-
-  (*extra_func)(source, query, source_extra, query_extra, log_weight);
-}
-
-template<bool has_extra>
-struct comp_w_centroid {
-  arma::vec &log_weights;
-  const source_node<has_extra> &X_node;
-  const query_node &Y_node;
-  const arma::mat &Y;
-  const trans_obj &kernel;
-  const bool is_single_threaded;
-  arma::mat *Y_extra;
-  FSKA_cpp_xtra_func &extra_func;
-
- void operator()(){
-    const arma::uword start = Y_node.node.get_start(),
-      end   = Y_node.node.get_end();
-
-    const arma::vec &X_centroid = X_node.centroid;
-    double x_weight_log = std::log(X_node.weight);
-    const double *xp = X_centroid.begin(),
-      *xp_extra = has_extra ?  X_node.extra->memptr() : nullptr;
-    const arma::uword N = X_centroid.n_elem;
-
-    arma::vec out;
-    arma::mat xtra;
-    double *o = nullptr;
-    M_THREAD_LOCAL std::vector<double> mem;
-
-    /* setup needed objects */
-    if(!is_single_threaded){
-      const unsigned int n_p = end - start,
-        required_mem = has_extra ? n_p * (1L + Y_extra->n_rows) : n_p;
-      if(mem.size() < required_mem)
-        mem.resize(required_mem);
-      double *mem_ = mem.data();
-      out = arma::vec(mem_, n_p, false);
-      o = out.begin();
-      if(has_extra){
-        xtra = arma::mat(mem_ + n_p, Y_extra->n_rows, n_p, false);
-        xtra.zeros();
-      }
-
-    }
-
-    for(arma::uword i = start; i < end; ++i){
-      const double *yp = Y.colptr(i);
-      double new_term = kernel(xp, yp, N, x_weight_log) ;
-      if(!is_single_threaded){
-        *(o++) = new_term;
-
-        if(has_extra)
-          /* compute stats */
-          extra_func(xp, yp, xp_extra, xtra.colptr(i - start), new_term);
-
-        continue;
-      }
-
-      double *Y_extra_ptr = has_extra ? Y_extra->colptr(i) : nullptr;
-
-      set_func<has_extra>(
-        log_weights[i], new_term, xp, yp, xp_extra,
-        Y_extra_ptr, &extra_func);
-
-    }
-
-    if(is_single_threaded)
-      return;
-
-    /* travers down the tree from left to right. We use that data is sorted and
-    * we only lock one lock at a time */
-    o = out.begin();
-    M_THREAD_LOCAL std::vector<const query_node*> tasks;
-    const std::size_t required_size = Y_node.node.get_depth() + 1L;
-    if(tasks.size() < required_size)
-      tasks.resize(required_size);
-
-    int yi = 0L;
-    tasks.front() = &Y_node;
-    const query_node** yip = tasks.data();
-    while(yi > -1){
-      const query_node* this_node = *yip;
-
-      if(this_node->is_leaf){
-        const arma::uword
-        this_start = this_node->node.get_start(),
-          this_end   = this_node->node.get_end();
-
-          {
-            std::lock_guard<std::mutex> gr(*this_node->idx_mutex);
-            double * w_out = log_weights.begin() + this_start;
-            for(arma::uword i = this_start; i < this_end; ++i, ++o, ++w_out)
-              *w_out = log_sum_log(*w_out, *o);
-
-            if(has_extra)
-              Y_extra->cols(this_start, this_end - 1L) +=
-                xtra.cols(this_start - start, this_end - start - 1L);
-          }
-
-          --yip;
-          --yi;
-          continue;
-
-      }
-
-      *   yip  = this_node->right.get();
-      *(++yip) = this_node->left.get();
-      ++yi;
-    }
-  }
-};
-
-template<bool has_extra>
-struct  comp_all {
-  arma::vec &log_weights;
-  const source_node<has_extra> &X_node;
-  const query_node &Y_node;
-  const arma::mat &X;
-  const arma::vec &ws_log;
-  const arma::mat &Y;
-  const trans_obj &kernel;
-  const bool is_single_threaded;
-  arma::mat *X_extra;
-  arma::mat *Y_extra;
-  FSKA_cpp_xtra_func &extra_func;
-
-  void operator()(){
-#ifdef MSSM_DEBUG
-    if(!X_node.is_leaf or !Y_node.is_leaf)
-      throw std::domain_error(
-          "comp_all called with non-leafs");
-#endif
-
-    const arma::uword
-      start_X = X_node.node.get_start(), end_X = X_node.node.get_end(),
-        start_Y = Y_node.node.get_start(), end_Y = Y_node.node.get_end();
-
-    arma::vec out, stats_inner, x_y_ws;
-    arma::mat xtra;
-    double *o = nullptr;
-    M_THREAD_LOCAL std::vector<double> mem;
-
-    /* setup required memory */
-    if(!is_single_threaded){
-      const unsigned int n_p = end_Y - start_Y, n_p_x = end_X - start_X,
-        required_mem = has_extra ?
-      n_p * (1L + Y_extra->n_rows) + n_p_x + Y_extra->n_rows : n_p + n_p_x;
-      if(mem.size() < required_mem)
-        mem.resize(required_mem);
-      double *mem_ = mem.data();
-      out = arma::vec(mem_, n_p, false);
-      mem_ += n_p;
-      o = out.begin();
-      if(has_extra){
-        xtra = arma::mat(mem_, Y_extra->n_rows, n_p, false);
-        mem_ += Y_extra->n_rows *  n_p;
-        xtra.zeros();
-
-        stats_inner = arma::vec(mem_, Y_extra->n_rows, false);
-        mem_ += Y_extra->n_rows;
-      }
-
-      x_y_ws = arma::vec(mem_, n_p_x, false);
-
-    } else {
-      const unsigned int required_mem =
-        has_extra ?
-        end_X - start_X + Y_extra->n_rows :
-      end_X - start_X;
-      if(mem.size() < required_mem)
-        mem.resize(required_mem);
-
-      double * mem_ = mem.data();
-      if(has_extra){
-        stats_inner = arma::vec(mem_, Y_extra->n_rows, false);
-        mem_ += Y_extra->n_rows;
-
-      }
-
-      x_y_ws = arma::vec(mem_, end_X - start_X, false);
-
-    }
-
-    for(arma::uword i_y = start_Y; i_y < end_Y; ++i_y){
-      const arma::uword N = Y.n_rows;
-      double max_log_w = std::numeric_limits<double>::lowest();
-      double *x_y_ws_i = x_y_ws.begin();
-      if(has_extra)
-        stats_inner.zeros();
-      const double * yp = Y.colptr(i_y);
-      for(arma::uword i_x = start_X; i_x < end_X; ++i_x){
-        const double * xp = X.colptr(i_x),
-          *xp_extra = has_extra ? X_extra->colptr(i_x) : nullptr;
-        *x_y_ws_i = kernel(xp, yp, N, ws_log[i_x]);
-        if(*x_y_ws_i > max_log_w)
-          max_log_w = *x_y_ws_i;
-
-        if(has_extra)
-          /* compute stats */
-          extra_func(xp, yp, xp_extra, stats_inner.memptr(), *x_y_ws_i);
-
-        x_y_ws_i++;
-      }
-
-      double new_term = log_sum_log(x_y_ws, max_log_w);
-      if(!is_single_threaded){
-        /* save log weight */
-        *(o++) = new_term;
-        /* add stats terms */
-        if(has_extra)
-          xtra.col(i_y - start_Y) += stats_inner;
-
-        continue;
-
-      }
-
-      /* update weights */
-      log_weights[i_y] = log_sum_log(log_weights[i_y], new_term);
-
-      /* add stats */
-      if(has_extra)
-        Y_extra->col(i_y) += stats_inner;
-    }
-
-    if(is_single_threaded)
-      return;
-
-    o = out.begin();
-    double * w_out = log_weights.begin() + start_Y;
-    std::lock_guard<std::mutex> guard(*Y_node.idx_mutex);
-    for(arma::uword i_y = start_Y; i_y < end_Y; ++i_y, ++o, ++w_out)
-      *w_out = log_sum_log(*w_out, *o);
-
-    if(has_extra)
-      Y_extra->cols(start_Y, end_Y - 1L) += xtra;
-  }
-};
-
-template<bool has_extra>
 struct comp_weights {
   arma::vec &log_weights;
   const arma::mat &X;
@@ -345,100 +95,101 @@ struct comp_weights {
   const arma::mat &Y;
   const double eps;
   const trans_obj &kernel;
-  thread_pool &pool;
-  std::list<std::future<void> > &futures;
-  arma::mat *X_extra;
+  const arma::mat *X_extra;
   arma::mat *Y_extra;
-  FSKA_cpp_xtra_func &extra_func;
+  const FSKA_cpp_xtra_func &extra_func;
 
-  template<bool is_main_thread>
-  void do_work
-  (const source_node<has_extra> &X_node, const query_node &Y_node) const
+  void add_centroid(const source_node<has_extra> &source,
+                    arma::uword first, arma::uword last) const
   {
-    /* check if we need to clear futures. TODO: avoid the use of list here? */
-    if(is_main_thread and futures.size() > max_futures){
-      std::size_t n_earsed = 0L;
-      std::future_status status;
-      constexpr std::chrono::milliseconds t_weight(1);
-      std::list<std::future<void> >::iterator it;
-      while(n_earsed < max_futures_clear){
-        for(it = futures.begin(); it != futures.end(); ){
-          status = it->wait_for(t_weight);
-          if(status == std::future_status::ready){
-            it->get();
-            it = futures.erase(it);
-            n_earsed++;
-            if(n_earsed >= max_futures_clear)
-              break;
+    const double *xp = source.centroid.memptr();
+    const double *xp_extra = has_extra ? source.extra->memptr() : nullptr;
+    const double source_weight = std::log(source.weight);
+    for(arma::uword i = first; i < last; ++i){
+      const double *yp = Y.colptr(i);
+      const double term = kernel(xp, yp, Y.n_rows, source_weight);
+      log_weights[i] = log_sum_log(log_weights[i], term);
+      if(has_extra && term != -std::numeric_limits<double>::infinity())
+        extra_func(xp, yp, xp_extra, Y_extra->colptr(i), term);
+    }
+  }
 
-          } else {
-            ++it;
-            std::this_thread::yield();
+  void add_leaf(const source_node<has_extra> &source,
+                arma::uword first, arma::uword last) const
+  {
+    const arma::uword source_first = source.node.get_start(),
+      source_last = source.node.get_end(),
+      n_sources = source_last - source_first,
+      n_stats = has_extra ? Y_extra->n_rows : 0L;
 
-          }
-        }
+    M_THREAD_LOCAL std::vector<double> mem;
+    if(mem.size() < n_sources + n_stats)
+      mem.resize(n_sources + n_stats);
+    arma::vec terms(mem.data(), n_sources, false);
+    arma::vec stats(mem.data() + n_sources, n_stats, false);
+
+    for(arma::uword j = first; j < last; ++j){
+      const double *yp = Y.colptr(j);
+      double max_term = std::numeric_limits<double>::lowest();
+      if(has_extra)
+        stats.zeros();
+
+      for(arma::uword i = source_first; i < source_last; ++i){
+        const double *xp = X.colptr(i);
+        const double term = kernel(xp, yp, Y.n_rows, ws_log[i]);
+        terms[i - source_first] = term;
+        max_term = std::max(max_term, term);
+        if(has_extra && term != -std::numeric_limits<double>::infinity())
+          extra_func(xp, yp, X_extra->colptr(i), stats.memptr(), term);
+      }
+
+      log_weights[j] = log_sum_log(log_weights[j], log_sum_log(terms, max_term));
+      if(has_extra)
+        Y_extra->col(j) += stats;
+    }
+  }
+
+  void do_work(const source_node<has_extra> &source, const query_node &query,
+               arma::uword first, arma::uword last) const
+  {
+    first = std::max(first, query.start);
+    last = std::min(last, query.end);
+    if(first >= last || source.zero_mass)
+      return;
+
+    // Keep finite log weights on the exact path if their linear sum underflows.
+    if(source.weight > 0.){
+      // Use the full node bounds for the same approximation in every block.
+      auto log_dens = kernel(query.borders, source.borders);
+      double k_min = std::exp(log_dens[0L]), k_max = std::exp(log_dens[1L]);
+      if(source.weight *
+         (k_max - k_min) / ((k_max + k_min) / 2. + 1e-16) < 2. * eps){
+        add_centroid(source, first, last);
+        return;
       }
     }
 
-    /* check if we should finish the rest in another thread */
-    static constexpr arma::uword stop_n_elem = 50L;
-    if(is_main_thread and
-         X_node.node.n_elem < stop_n_elem and
-         Y_node.node.n_elem < stop_n_elem){
-      futures.push_back(
-        pool.submit(std::bind(
-            &comp_weights<has_extra>::do_work<false>, std::ref(*this),
-            std::cref(X_node), std::cref(Y_node))));
+    if(source.is_leaf && query.is_leaf){
+      add_leaf(source, first, last);
       return;
     }
 
-    auto log_dens = kernel(Y_node.borders, X_node.borders);
-    double k_min = std::exp(log_dens[0L]), k_max = std::exp(log_dens[1L]);
-    if(X_node.weight *
-       (k_max - k_min) / ((k_max + k_min) / 2. + 1e-16) < 2. * eps){
-      comp_w_centroid<has_extra> task =
-        {
-          log_weights, X_node, Y_node,
-          Y, kernel, pool.thread_count < 2L, Y_extra, extra_func
-        };
-      if(is_main_thread)
-        futures.push_back(pool.submit(std::move(task)));
-      else
-        task();
-
+    if(query.is_leaf){
+      do_work(*source.left, query, first, last);
+      do_work(*source.right, query, first, last);
       return;
     }
 
-    if(X_node.is_leaf and Y_node.is_leaf){
-      comp_all<has_extra> task = {
-        log_weights, X_node, Y_node,
-        X, ws_log, Y, kernel,
-        pool.thread_count < 2L, X_extra, Y_extra, extra_func
-      };
-      if(is_main_thread)
-        futures.push_back(pool.submit(std::move(task)));
-      else
-        task();
+    if(source.is_leaf){
+      do_work(source, *query.left, first, last);
+      do_work(source, *query.right, first, last);
       return;
     }
 
-    if(!X_node.is_leaf and  Y_node.is_leaf){
-      do_work<is_main_thread>(*X_node.left ,  Y_node      );
-      do_work<is_main_thread>(*X_node.right,  Y_node      );
-
-      return;
-    }
-    if( X_node.is_leaf and !Y_node.is_leaf){
-      do_work<is_main_thread>( X_node      , *Y_node.left );
-      do_work<is_main_thread>( X_node      , *Y_node.right);
-
-      return;
-    }
-
-    do_work<is_main_thread>(  *X_node.left , *Y_node.left );
-    do_work<is_main_thread>(  *X_node.left , *Y_node.right);
-    do_work<is_main_thread>(  *X_node.right, *Y_node.left );
-    do_work<is_main_thread>(  *X_node.right, *Y_node.right);
+    do_work(*source.left, *query.left, first, last);
+    do_work(*source.left, *query.right, first, last);
+    do_work(*source.right, *query.left, first, last);
+    do_work(*source.right, *query.right, first, last);
   }
 };
 
@@ -485,20 +236,33 @@ FSKA_cpp_permutation FSKA_cpp(
   auto X_root = get_X_root<has_extra>(X, ws_log, N_min, X_extra, pool);
   auto Y_root = get_Y_root<has_extra>(Y,         N_min, Y_extra, pool);
 
-  std::list<std::future<void> > futures;
-  source_node<has_extra> &X_root_source = *std::get<1L>(X_root);
-  query_node &Y_root_query   = *std::get<1L>(Y_root);
+  const auto &source = *std::get<1L>(X_root);
+  const auto &query = *std::get<1L>(Y_root);
+  const comp_weights<has_extra> worker{
+    log_weights, X, ws_log, Y, eps, kernel, X_extra, Y_extra, extra_func};
 
-  /* compute weights etc. This is a bad design. The class we define
-   * must not get destructed due to a 'this' pointer used in the function... */
-  comp_weights<has_extra> worker {
-    log_weights, X, ws_log, Y, eps,
-    kernel, pool, futures, X_extra, Y_extra, extra_func };
-  worker.template do_work<true>(X_root_source, Y_root_query);
-
-  while(!futures.empty()){
-    futures.back().get();
-    futures.pop_back();
+  if(!pool.has_threads)
+    worker.do_work(source, query, 0L, Y.n_cols);
+  else {
+    // Each task writes to a disjoint range of query weights and statistics.
+    const arma::uword block_size = get_inc_n_block<8L>(Y.n_cols, pool).inc;
+    std::vector<std::future<void> > futures;
+    futures.reserve(1L + (Y.n_cols - 1L) / block_size);
+    try {
+      for(arma::uword first = 0L, last = 0L; first < Y.n_cols; first = last){
+        last = first + std::min(block_size, Y.n_cols - first);
+        futures.push_back(pool.submit([&, first, last]{
+          worker.do_work(source, query, first, last);
+        }));
+      }
+      for(auto &task : futures)
+        task.get();
+    } catch(...) {
+      for(auto &task : futures)
+        if(task.valid())
+          task.wait();
+      throw;
+    }
   }
 
   /* transform back */
@@ -541,16 +305,17 @@ template<bool has_extra>
 arma::vec set_centroid
   (const source_node<has_extra> &snode, const arma::mat &X, const arma::vec &ws)
 {
+  if(snode.weight == 0.)
+    return arma::vec(X.n_rows, arma::fill::zeros);
+
   if(snode.is_leaf){
     arma::vec centroid(X.n_rows, arma::fill::zeros);
     const auto &indices = snode.node.get_indices();
-    double sum_w = 0.;
     for(auto idx : indices){
       const double w = std::exp(ws[idx]);
       centroid += w * X.unsafe_col(idx);
-      sum_w += w;
     }
-    centroid /= sum_w;
+    centroid /= snode.weight;
 
     return centroid;
   }
@@ -576,6 +341,20 @@ double set_weight(const source_node<has_extra> &snode, const arma::vec &ws)
   return snode.left->weight + snode.right->weight;
 }
 
+template<bool has_extra>
+bool has_zero_mass(const source_node<has_extra> &snode, const arma::vec &ws)
+{
+  if(snode.weight != 0.)
+    return false;
+  if(!snode.is_leaf)
+    return snode.left->zero_mass && snode.right->zero_mass;
+
+  const auto &indices = snode.node.get_indices();
+  return std::all_of(indices.begin(), indices.end(), [&](arma::uword idx){
+    return ws[idx] == -std::numeric_limits<double>::infinity();
+  });
+}
+
 template<class T>
 hyper_rectangle set_borders(const T &snode, const arma::mat &X){
   if(snode.is_leaf)
@@ -598,6 +377,8 @@ std::unique_ptr<arma::vec> set_extra
 
   if(!has_extra)
     return ptr_out();
+  if(snode.weight == 0.)
+    return ptr_out(new arma::vec(extra->n_rows, arma::fill::zeros));
 
   ptr_out out(new arma::vec(extra->n_rows, arma::fill::none));
   arma::vec &xtr = *out;
@@ -605,13 +386,12 @@ std::unique_ptr<arma::vec> set_extra
   if(snode.is_leaf){
     xtr.zeros();
     const auto &indices = snode.node.get_indices();
-    double sum_w = 0.;
     for(auto idx : indices){
       const double w = std::exp(ws[idx]);
-      xtr += w * extra->unsafe_col(idx);
-      sum_w += w;
+      if(w != 0.)
+        xtr += w * extra->unsafe_col(idx);
     }
-    xtr /= sum_w;
+    xtr /= snode.weight;
 
     return out;
   }
@@ -629,9 +409,9 @@ source_node<has_extra>::source_node
    const arma::mat *extra):
   node(node), left(set_child<has_extra>(X, ws, node, extra, true)),
   right(set_child<has_extra>(X, ws, node, extra, false)),
+  weight(set_weight(*this, ws)), zero_mass(has_zero_mass(*this, ws)),
   centroid(set_centroid<has_extra>(*this, X, ws)),
-  weight(set_weight(*this, ws)), borders(set_borders(*this, X)),
-  extra(set_extra<has_extra>(*this, extra, ws))
+  borders(set_borders(*this, X)), extra(set_extra<has_extra>(*this, extra, ws))
   { }
 
 template class source_node<true >;
@@ -652,4 +432,5 @@ inline std::unique_ptr<const query_node> set_child_query
 query_node::query_node(const arma::mat &Y, const KD_note &node):
   node(node), left(set_child_query(Y, node, true)),
   right(set_child_query(Y, node, false)), borders(set_borders(*this, Y)),
-  idx_mutex(new std::mutex()) { }
+  start(is_leaf ? node.get_start() : left->start),
+  end(is_leaf ? node.get_end() : right->end) { }
