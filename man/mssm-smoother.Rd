@@ -4,6 +4,9 @@
 \alias{mssm-smoother}
 \title{Computes Smoothed Particle Weights for Multivariate State Space
 Model}
+\usage{
+\special{ll_func$smoother(object)}
+}
 \arguments{
 \item{object}{an object of class \code{mssm} from \link{mssm-pf}.}
 }
@@ -13,9 +16,10 @@ has an additional element called \code{ws_normalized_smooth}. This
 contains the normalized log smoothing weights.
 }
 \description{
-Computes smoothed weights using the backward smoothing formula for a
-\code{mssm} object. The k-d dual tree approximation is also used if it used
-for the \code{mssm} object.
+For an object \code{ll_func} returned by \code{\link{mssm}},
+use the backward smoothing formula to compute smoothed weights for its
+particle filter output. The smoother
+uses the k-d dual tree approximation if the filter used it.
 }
 \examples{
 if(require(Ecdat)){

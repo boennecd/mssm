@@ -310,11 +310,14 @@ mssm <- function(
 
 #' @title Particle Filter Function for Multivariate State Space Model
 #' @name mssm-pf
+#' @usage \special{ll_func$pf_filter(cfix, disp, F., Q, Q0, mu0, trace = 0L,
+#'   seed = ll_func$control$seed, what = ll_func$control$what,
+#'   N_part = ll_func$control$N_part)}
 #' @description
-#' Function returned from \code{\link{mssm}} which can be used to perform
-#' particle filtering given values for the parameters in the model.
+#' For an object \code{ll_func} returned by \code{\link{mssm}},
+#' run the particle filter with the specified model parameters.
 #'
-#' @param cfix values for for coefficient for the fixed effects.
+#' @param cfix values of the fixed-effect coefficients.
 #' @param disp additional parameters for the family (e.g., a dispersion
 #' parameter).
 #' @param F. matrix in the transition density of the state vector.
@@ -399,9 +402,10 @@ NULL
 #' @title Parameter Estimation with Laplace Approximation for Multivariate
 #' State Space Model
 #' @name mssm-Laplace
+#' @usage \special{ll_func$Laplace(cfix, disp, F., Q, Q0, mu0, trace = 0L)}
 #' @description
-#' Function returned from \code{\link{mssm}} which can be used to perform
-#' parameter estimation with a Laplace approximation.
+#' For an object \code{ll_func} returned by \code{\link{mssm}},
+#' estimate the model parameters with a Laplace approximation.
 #'
 #' @param cfix starting values for coefficient for the fixed effects.
 #' @param disp starting value for additional parameters for the family
@@ -455,10 +459,12 @@ NULL
 #' @title Computes Smoothed Particle Weights for Multivariate State Space
 #' Model
 #' @name mssm-smoother
+#' @usage \special{ll_func$smoother(object)}
 #' @description
-#' Computes smoothed weights using the backward smoothing formula for a
-#' \code{mssm} object. The k-d dual tree approximation is also used if it used
-#' for the \code{mssm} object.
+#' For an object \code{ll_func} returned by \code{\link{mssm}},
+#' use the backward smoothing formula to compute smoothed weights for its
+#' particle filter output. The smoother
+#' uses the k-d dual tree approximation if the filter used it.
 #'
 #' @param object an object of class \code{mssm} from \link{mssm-pf}.
 #'
