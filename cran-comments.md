@@ -1,4 +1,8 @@
-## New version submission
+## Resubmission
+
+The Debian R-devel pretest reported arguments without usage on three help pages.
+The pages now show how to call the particle filter, Laplace approximation, and smoother returned by `mssm()`.
+Only the documentation changed.
 
 CRAN archived mssm on 2024-01-12 after C++ format warnings and a test failure on Apple Silicon. Version 0.1.7 fixes the trace formats, the symmetric band matrix test, and a crash during parallel k-d tree construction.
 

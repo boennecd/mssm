@@ -4,6 +4,9 @@
 \alias{mssm-Laplace}
 \title{Parameter Estimation with Laplace Approximation for Multivariate
 State Space Model}
+\usage{
+\special{ll_func$Laplace(cfix, disp, F., Q, Q0, mu0, trace = 0L)}
+}
 \arguments{
 \item{cfix}{starting values for coefficient for the fixed effects.}
 
@@ -36,8 +39,8 @@ An object of class \code{mssmLaplace} with the following elements
 Remaining elements are the same as returned by \code{\link{mssm}}.
 }
 \description{
-Function returned from \code{\link{mssm}} which can be used to perform
-parameter estimation with a Laplace approximation.
+For an object \code{ll_func} returned by \code{\link{mssm}},
+estimate the model parameters with a Laplace approximation.
 }
 \examples{
 if(require(Ecdat)){
